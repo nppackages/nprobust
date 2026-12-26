@@ -45,3 +45,17 @@ test_that("zero weights exclude observations", {
                as.numeric(est_s$Estimate[, "tau.us"]),
                tolerance = 1e-12)
 })
+
+test_that("lpbwselect with weights does not depend on the order of the rows", {
+  fx <- make_fixture(n = 400)
+  set.seed(1)
+  w <- runif(400, 0.3, 2)
+  o <- sample(400)
+  for (bw in c("mse-dpi", "imse-dpi", "ce-dpi")) {
+    sorted   <- lpbwselect(fx$y, fx$x, eval = c(-0.5, 0.2), weights = w,
+                           bwselect = bw)
+    shuffled <- lpbwselect(fx$y[o], fx$x[o], eval = c(-0.5, 0.2),
+                           weights = w[o], bwselect = bw)
+    expect_equal(shuffled$bws, sorted$bws, label = bw)
+  }
+})
