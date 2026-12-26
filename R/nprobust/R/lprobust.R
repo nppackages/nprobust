@@ -336,7 +336,7 @@ lprobust = function(y, x, eval=NULL, neval=NULL, p=NULL, deriv=NULL, h=NULL, b=N
   u   <- (eX-eval[i])/h[i]
   R.q <- matrix(NA,eN,(q+1))
   for (j in 1:(q+1))  R.q[,j] <- (eX-eval[i])^(j-1)
-  R.p <- R.q[,1:(p+1)]
+  R.p <- R.q[,1:(p+1), drop = FALSE]
 
   #display("Computing RD estimates.")
   L <- crossprod(R.p*W.h,u^(p+1)) 
