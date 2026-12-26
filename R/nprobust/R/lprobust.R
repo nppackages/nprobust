@@ -277,6 +277,13 @@ lprobust = function(y, x, eval=NULL, neval=NULL, p=NULL, deriv=NULL, h=NULL, b=N
   ####################################################
   Estimate=matrix(NA,neval,8)
   colnames(Estimate)=c("eval","h","b","N","tau.us","tau.bc","se.us","se.rb")
+
+  # Influence of each cluster on the estimates, for covgrid. It is 0 if a
+  # cluster has no data near an evaluation point.
+  if (isTRUE(covgrid) && !is.null(cluster)) {
+    ids    <- unique(cluster)
+    psi.us <- psi.rb <- matrix(0, length(ids), neval)
+  }
   
   
   for (i in 1:neval) {
@@ -385,10 +392,15 @@ lprobust = function(y, x, eval=NULL, neval=NULL, p=NULL, deriv=NULL, h=NULL, b=N
     r.std.h  <- as.numeric(res.h.raw) * sqrtW.h
     # k_override = q+1 aligns the CR1 df correction with the q-regression
     # that produced res.b.raw. Without it, k=ncol(Q.q)=p+1 was being used.
-    meat.cl  <- lprobust.cluster.meat(X.std.h, r.std.h, eC, invG.p, cr_type)
-    meat.bc  <- lprobust.cluster.meat(Q.q, as.numeric(res.b.raw), eC, invG.p, cr_type, k_override = q + 1)
-    V.Y.cl   <- invG.p %*% meat.cl %*% invG.p
-    V.Y.bc   <- invG.p %*% meat.bc %*% invG.p
+    psi.cl   <- invG.p %*% lprobust.cluster.scores(X.std.h, r.std.h, eC, invG.p, cr_type)
+    psi.bc   <- invG.p %*% lprobust.cluster.scores(Q.q, as.numeric(res.b.raw), eC, invG.p, cr_type, k_override = q + 1)
+    V.Y.cl   <- tcrossprod(psi.cl)
+    V.Y.bc   <- tcrossprod(psi.bc)
+    if (isTRUE(covgrid)) {
+      g <- match(unique(eC), ids)
+      psi.us[g, i] <- factorial(deriv) * psi.cl[deriv+1, ]
+      psi.rb[g, i] <- factorial(deriv) * psi.bc[deriv+1, ]
+    }
   }
 	se.cl  <- sqrt(factorial(deriv)^2*V.Y.cl[deriv+1,deriv+1])
 	se.rb  <- sqrt(factorial(deriv)^2*V.Y.bc[deriv+1,deriv+1])
@@ -416,16 +428,19 @@ lprobust = function(y, x, eval=NULL, neval=NULL, p=NULL, deriv=NULL, h=NULL, b=N
     diag(cov.us) <- as.numeric(Estimate[, "se.us"])^2
     diag(cov.rb) <- as.numeric(Estimate[, "se.rb"])^2
 
-    if (neval > 1) for (i in 1:(neval - 1)) {
+    if (!is.null(cluster)) {
+      cov.us <- crossprod(psi.us)
+      cov.rb <- crossprod(psi.rb)
+    } else if (neval > 1) for (i in 1:(neval - 1)) {
       for (j in (i + 1):neval) {
 
-        w.h.i   <- W.fun((x-eval[i])/h[i], kernel)/h[i]
-        w.b.i   <- W.fun((x-eval[i])/b[i], kernel)/b[i]
+        w.h.i   <- W.fun((x-eval[i])/h[i], kernel)/h[i] * weights
+        w.b.i   <- W.fun((x-eval[i])/b[i], kernel)/b[i] * weights
         ind.h.i <- w.h.i>0;  ind.b.i <- w.b.i>0
         ind.i   <- ind.h.i | ind.b.i
 
-        w.h.j   <- W.fun((x-eval[j])/h[j], kernel)/h[j]
-        w.b.j   <- W.fun((x-eval[j])/b[j], kernel)/b[j]
+        w.h.j   <- W.fun((x-eval[j])/h[j], kernel)/h[j] * weights
+        w.b.j   <- W.fun((x-eval[j])/b[j], kernel)/b[j] * weights
         ind.h.j <- w.h.j>0;  ind.b.j <- w.b.j>0
         ind.j   <- ind.h.j | ind.b.j
 
@@ -439,8 +454,6 @@ lprobust = function(y, x, eval=NULL, neval=NULL, p=NULL, deriv=NULL, h=NULL, b=N
         W.b.i <- w.b.i[ind]
         W.h.j <- w.h.j[ind]
         W.b.j <- w.b.j[ind]
-
-        eC <- if (!is.null(cluster)) cluster[ind] else NULL
 
         edups <- edupsid <- 0
         if (vce == "nn") {
