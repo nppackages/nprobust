@@ -574,6 +574,7 @@ lpbwselect.ce.dpi = function(y, x, h, b, eval, p, q, deriv, rho, kernel, vce, nn
     order.x <- order(x)
     x <- x[order.x]
     y <- y[order.x]
+    weights <- weights[order.x]
   }
   
   if (!is.null(rho)){
@@ -784,6 +785,7 @@ lpbwselect.mse.dpi = function(y, x, cluster, eval, p, q, deriv, kernel, bwcheck,
   if (vce=="nn") {
     order.x = order(x)
     x = x[order.x];   y = y[order.x]
+    if (!is.null(weights)) weights = weights[order.x]
     runs   <- rle(x)
     dups   <- rep.int(runs$lengths, runs$lengths)
     dupsid <- sequence(runs$lengths)
