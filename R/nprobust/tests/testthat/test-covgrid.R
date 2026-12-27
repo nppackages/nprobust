@@ -34,3 +34,31 @@ test_that("covgrid scaling is correct for deriv >= 2", {
                  label = sprintf("deriv=%d cov.rb diag", d))
   }
 })
+
+test_that("covgrid uses weights and clusters between evaluation points", {
+  ## Two equal evaluation points have the same estimate. All entries of the
+  ## matrix are then equal to its variance.
+  fx <- make_fixture(n = 400)
+  w <- rep(c(0, 0.5, 1, 2), 100)
+  g <- rep(1:40, 10)
+  for (a in list(list(weights = w), list(weights = w, vce = "hc2"),
+                 list(cluster = g), list(cluster = g, vce = "cr2"),
+                 list(cluster = g, vce = "cr3", weights = w),
+                 list(cluster = g, p = 3, deriv = 2))) {
+    est <- do.call(lprobust, c(list(fx$y, fx$x, eval = c(0.2, 0.2), h = 0.4,
+                                    covgrid = TRUE), a))
+    expect_equal(as.vector(est$cov.us), rep(est$Estimate[1, "se.us"]^2, 4),
+                 ignore_attr = TRUE, label = paste(names(a), collapse = " "))
+    expect_equal(as.vector(est$cov.rb), rep(est$Estimate[1, "se.rb"]^2, 4),
+                 ignore_attr = TRUE, label = paste(names(a), collapse = " "))
+  }
+})
+
+test_that("clusters without data near a point do not contribute to covgrid", {
+  fx <- make_fixture(n = 400)
+  g <- rep(1:40, each = 10)
+  est <- lprobust(fx$y, fx$x, eval = c(-0.7, 0.7), h = 0.2, cluster = g,
+                  covgrid = TRUE)
+  expect_equal(est$cov.us[1, 2], 0)
+  expect_equal(diag(est$cov.rb), as.numeric(est$Estimate[, "se.rb"]^2))
+})

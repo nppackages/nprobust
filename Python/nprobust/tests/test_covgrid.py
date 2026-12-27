@@ -2,6 +2,7 @@
 equals se.us^2 / se.rb^2 at each eval point, and whose off-diagonals are
 finite real numbers (not 0 placeholders)."""
 import numpy as np
+import pytest
 
 from nprobust import lprobust
 
@@ -60,3 +61,33 @@ def test_covgrid_scaling_correct_for_deriv_ge_2(fixture_data):
             rtol=1e-8,
             err_msg=f"deriv={d}: diag(cov_rb) != se.rb**2",
         )
+
+
+@pytest.mark.parametrize("options", [
+    dict(weights=True),
+    dict(cluster=True, vce="cr1"),
+    dict(cluster=True, vce="cr2"),
+    dict(cluster=True, vce="cr3", weights=True),
+    dict(cluster=True, vce="cr1", p=3, deriv=2),
+    dict(h=0.001),  # raised by bwcheck
+])
+def test_covgrid_of_equal_points_is_constant(fixture_data, options):
+    """Two equal evaluation points have the same estimate. All entries of the
+    matrix are then equal to its variance."""
+    n = fixture_data["n"]
+    options = {"h": 0.4, **options}
+    if "cluster" in options:
+        options["cluster"] = np.arange(n) % 40
+    if "weights" in options:
+        options["weights"] = np.arange(n) % 4 / 2
+    m = lprobust(fixture_data["y"], fixture_data["x"], eval=np.array([0.2, 0.2]),
+                 covgrid=True, **options)
+    np.testing.assert_allclose(m.cov_us, m.Estimate["se.us"][0] ** 2)
+    np.testing.assert_allclose(m.cov_rb, m.Estimate["se.rb"][0] ** 2)
+
+
+def test_covgrid_clusters_without_data_near_a_point(fixture_data):
+    m = lprobust(fixture_data["y"], fixture_data["x"], eval=np.array([-0.7, 0.7]),
+                 h=0.2, cluster=np.arange(fixture_data["n"]) // 25, vce="cr1", covgrid=True)
+    assert m.cov_us[0, 1] == 0
+    np.testing.assert_allclose(np.diag(m.cov_rb), m.Estimate["se.rb"].values ** 2)

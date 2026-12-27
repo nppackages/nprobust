@@ -12,7 +12,7 @@ from scipy.stats import norm
 
 from ._helpers import (
     build_dups,
-    lprobust_cluster_meat,
+    lprobust_cluster_scores,
     lprobust_res,
     lprobust_vce,
     qrXXinv,
@@ -379,6 +379,12 @@ def lprobust(
     ests = np.full((neval, 8), np.nan)
     cov_us = np.full((neval, neval), np.nan) if covgrid else None
     cov_rb = np.full((neval, neval), np.nan) if covgrid else None
+    if covgrid and cluster is not None:
+        # Influence of each cluster on the estimates. It is 0 if a cluster has
+        # no data near an evaluation point.
+        ids = np.unique(cluster)
+        psi_us = np.zeros((len(ids), neval))
+        psi_rb = np.zeros((len(ids), neval))
 
     # covgrid builds its own (i,j) quantities below (mirrors the R version).
 
@@ -460,8 +466,14 @@ def lprobust(
             r_std_h = res_h_raw.ravel() * sqrtW
             # k_override = q+1 aligns the CR1 df correction with the q-regression
             # that produced res_b_raw. Without it, k=ncol(Q_q)=p+1 was being used.
-            meat_cl = lprobust_cluster_meat(X_std_h, r_std_h, eC, invG_p, cr_type)
-            meat_bc = lprobust_cluster_meat(Q_q, res_b_raw.ravel(), eC, invG_p, cr_type, k_override=q + 1)
+            labels, S_cl = lprobust_cluster_scores(X_std_h, r_std_h, eC, invG_p, cr_type)
+            _, S_bc = lprobust_cluster_scores(Q_q, res_b_raw.ravel(), eC, invG_p, cr_type, k_override=q + 1)
+            meat_cl = S_cl @ S_cl.T
+            meat_bc = S_bc @ S_bc.T
+            if covgrid:
+                g = np.searchsorted(ids, labels)
+                psi_us[g, i] = math.factorial(deriv) * (invG_p @ S_cl)[deriv]
+                psi_rb[g, i] = math.factorial(deriv) * (invG_p @ S_bc)[deriv]
 
         V_cl = invG_p @ meat_cl @ invG_p
         V_bc = invG_p @ meat_bc @ invG_p
@@ -478,11 +490,15 @@ def lprobust(
         ests[i, :] = [eval[i], info["h_i"], info["b_i"], info["eN"],
                       info["tau_cl"], info["tau_bc"], info["se_cl"], info["se_rb"]]
 
-    if covgrid:
+    if covgrid and cluster is not None:
+        cov_us = psi_us.T @ psi_us
+        cov_rb = psi_rb.T @ psi_rb
+    elif covgrid:
         for i in range(neval):
             for j in range(i, neval):
-                h_i, b_i = h[i], b[i]
-                h_j, b_j = h[j], b[j]
+                # The bandwidths of the estimates, that is, after bwcheck.
+                h_i, b_i = ests[i, 1:3]
+                h_j, b_j = ests[j, 1:3]
 
                 w_h_i = W_fun((x - eval[i]) / h_i, kernel) / h_i * weights
                 w_b_i = W_fun((x - eval[i]) / b_i, kernel) / b_i * weights
@@ -497,7 +513,6 @@ def lprobust(
                 eY = y[ind]; eX = x[ind]
                 W_h_i = w_h_i[ind]; W_b_i = w_b_i[ind]
                 W_h_j = w_h_j[ind]; W_b_j = w_b_j[ind]
-                eC_ij = cluster[ind] if cluster is not None else None
 
                 edups_ij = np.zeros(1, dtype=int); edupsid_ij = np.zeros(1, dtype=int)
                 if vce == "nn":
@@ -536,7 +551,7 @@ def lprobust(
                     predicts_q_i = R_q_i @ beta_q_i
                     predicts_p_j = R_p_j @ beta_p_j
                     predicts_q_j = R_q_j @ beta_q_j
-                    if vce in ("hc2", "hc3") and eC_ij is None:
+                    if vce in ("hc2", "hc3"):
                         hii_i = np.einsum("ij,jk,ik->i", R_p_i, invG_p_i, R_p_i * W_h_i[:, None])
                         hii_j = np.einsum("ij,jk,ik->i", R_p_j, invG_p_j, R_p_j * W_h_j[:, None])
 

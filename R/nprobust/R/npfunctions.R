@@ -385,7 +385,9 @@ lprobust.res = function(X, y, m, hii, vce, matches, dups, dupsid, d) {
 ## C:       cluster IDs.
 ## invG:    k x k inverse Gram matching the design choice.
 ## cr_type: one of "CR0", "CR1", "CR2", "CR3".
-lprobust.cluster.meat = function(X, r, C, invG, cr_type, k_override = NULL) {
+lprobust.cluster.scores = function(X, r, C, invG, cr_type, k_override = NULL) {
+  # One column per cluster, in the order of unique(C). The cross product of the rows is the meat of the
+  # cluster-robust variance, including the small-sample factor.
   # k_override: when supplied, overrides the (N-1)/(N-k) df correction's k
   # for CR1. Used when X is a "score-like" matrix (e.g. Q.q) whose ncol is
   # smaller than the effective number of regressors that produced r. Without
@@ -397,10 +399,10 @@ lprobust.cluster.meat = function(X, r, C, invG, cr_type, k_override = NULL) {
   N <- length(r)
   k    <- ncol(X)
   k_df <- if (is.null(k_override)) k else k_override
-  M <- matrix(0, k, k)
+  S <- matrix(0, k, G)
 
-  for (cl in clusters) {
-    ind <- C == cl
+  for (j in seq_len(G)) {
+    ind <- C == clusters[j]
     Xg  <- X[ind, , drop = FALSE]
     rg  <- as.numeric(r[ind])
 
@@ -423,8 +425,7 @@ lprobust.cluster.meat = function(X, r, C, invG, cr_type, k_override = NULL) {
                           })
       }
     }
-    score <- crossprod(Xg, r_adj)
-    M <- M + tcrossprod(score)
+    S[, j] <- crossprod(Xg, r_adj)
   }
 
   mult <- switch(cr_type,
@@ -432,7 +433,7 @@ lprobust.cluster.meat = function(X, r, C, invG, cr_type, k_override = NULL) {
                  "CR1" = ((N - 1) / (N - k_df)) * (G / (G - 1)),
                  "CR2" = 1,
                  "CR3" = (G - 1) / G)
-  mult * M
+  sqrt(mult) * S
 }
 
 lprobust.vce = function(RX, res, C) {

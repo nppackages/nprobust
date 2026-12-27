@@ -1,7 +1,7 @@
 """Residual / variance helpers for nprobust.
 
 Port of :func:`lprobust.res`, :func:`lprobust.vce`, and
-:func:`lprobust.cluster.meat` from the R package.
+:func:`lprobust.cluster.scores` from the R package.
 """
 from __future__ import annotations
 
@@ -115,7 +115,7 @@ def lprobust_vce(RX: np.ndarray, res: np.ndarray, C: Optional[np.ndarray]) -> np
     """Return the meat matrix M for the HC / NN sandwich.
 
     For non-null ``C`` applies a CR1-style dof multiplier (legacy; the
-    main entry points use :func:`lprobust_cluster_meat` with an explicit
+    main entry points use :func:`lprobust_cluster_scores` with an explicit
     ``cr_type`` for CR0/CR1/CR2/CR3).
     """
     k = RX.shape[1]
@@ -141,17 +141,19 @@ def lprobust_vce(RX: np.ndarray, res: np.ndarray, C: Optional[np.ndarray]) -> np
 
 
 # ---------------------------------------------------------------------------
-def lprobust_cluster_meat(
+def lprobust_cluster_scores(
     X: np.ndarray,
     r: np.ndarray,
     C: np.ndarray,
     invG: np.ndarray,
     cr_type: str,
     k_override: Optional[int] = None,
-) -> np.ndarray:
-    """Cluster-robust meat for CR0/CR1/CR2/CR3.
+) -> tuple[np.ndarray, np.ndarray]:
+    """Cluster labels and scores for CR0/CR1/CR2/CR3.
 
-    Mirror of :func:`lprobust.cluster.meat` in the R package.
+    Mirror of :func:`lprobust.cluster.scores` in the R package. The scores
+    have one column per cluster. The cross product of their rows is the meat
+    of the cluster-robust variance, including the small-sample factor.
 
     ``k_override``: when supplied, overrides the (N-1)/(N-k) df correction's
     k for CR1. Used when ``X`` is a "score-like" matrix (e.g. ``Q_q``) whose
@@ -167,8 +169,8 @@ def lprobust_cluster_meat(
     k_df = k if k_override is None else k_override
     r = np.asarray(r).reshape(-1)
 
-    M = np.zeros((k, k), dtype=float)
-    for cl in clusters:
+    S = np.zeros((k, G), dtype=float)
+    for j, cl in enumerate(clusters):
         idx = (C == cl)
         Xg = X[idx, :]
         rg = r[idx]
@@ -193,8 +195,7 @@ def lprobust_cluster_meat(
             else:
                 raise ValueError(f"unknown cr_type {cr_type!r}")
 
-        score = Xg.T @ r_adj
-        M += np.outer(score, score)
+        S[:, j] = Xg.T @ r_adj
 
     if cr_type == "CR0":
         mult = 1.0
@@ -206,7 +207,7 @@ def lprobust_cluster_meat(
         mult = (G - 1) / max(G, 1)
     else:
         raise ValueError(f"unknown cr_type {cr_type!r}")
-    return mult * M
+    return clusters, np.sqrt(mult) * S
 
 
 # ---------------------------------------------------------------------------
