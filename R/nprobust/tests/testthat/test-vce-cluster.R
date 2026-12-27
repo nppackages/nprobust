@@ -107,3 +107,15 @@ test_that("lpbwselect mirrors lprobust vce surface", {
   expect_equal(bw_cr1$bws[, "h"], bw_hc1$bws[, "h"], tolerance = 1e-12)
   expect_equal(bw_cr1$bws[, "b"], bw_hc1$bws[, "b"], tolerance = 1e-12)
 })
+
+test_that("local constant fits support clusters", {
+  fx <- make_fixture(n = 400)
+  fit <- function(...) {
+    lprobust(fx$y, fx$x, eval = 0.2, p = 0, h = 0.4, ...)$Estimate[, c("se.us", "se.rb")]
+  }
+  ## With one observation per cluster, CR1 is equal to HC1.
+  expect_equal(fit(cluster = 1:400, vce = "cr1"), fit(vce = "hc1"))
+  for (vce in c("cr1", "cr2", "cr3")) {
+    expect_true(all(is.finite(fit(cluster = rep(1:40, 10), vce = vce))))
+  }
+})
